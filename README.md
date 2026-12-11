@@ -4,7 +4,7 @@
 
 Built with the **UH-1H Huey** in mind (no GPS, no moving map, a real-life copilot with a kneeboard and a map), but it works with any helicopter and can be enabled for fixed-wing aircraft too.
 
-> **Status: alpha (v0.2).** Developed and tested against a mock DCS environment. Real in-game testing is the next step; see [Known limitations](#known-limitations) and [Troubleshooting](#troubleshooting).
+> **Status: alpha (v0.2).** see [Known limitations](#known-limitations) and [Troubleshooting](#troubleshooting).
 
 ---
 
@@ -209,4 +209,4 @@ No Navigator menu? Check that the aircraft is a helicopter (or listed in `includ
 
 ## License
 
-To be decided.
+[MIT](LICENSE) © Alfonso Escriche Martínez
