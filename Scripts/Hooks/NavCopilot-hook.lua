@@ -3,14 +3,13 @@
 -- Install to: Saved Games\DCS\Scripts\Hooks\NavCopilot-hook.lua
 -- Everything else lives in:   Saved Games\DCS\Scripts\NavCopilot\
 --
--- When enabled, on every mission load it reads config.lua and the theatre's
--- beacons file, then injects them plus copilot.lua into the mission scripting
--- environment. No triggers or DO SCRIPT actions are needed in the mission.
+-- On every mission load (when enabled = true in config.lua) it reads config.lua
+-- and the theatre's beacons file, then injects them plus copilot.lua into the
+-- mission scripting environment. No triggers or DO SCRIPT actions are needed in
+-- the mission.
 --
--- Enable/disable: a hotkey (config.lua: hotkey) opens a small popup window with
--- an Enable/Disable button (or toggles directly with hotkeyMode = "toggle").
--- The choice is saved in Scripts\NavCopilot\state.lua and survives restarts.
--- Default (no state file yet) is OFF; see defaultEnabled in config.lua.
+-- Enable/disable: set  enabled = true/false  in config.lua (takes effect on the
+-- next mission load). Missions whose file name matches skipMissionNames are skipped.
 --
 -- Beacon data: copy each map's own beacons.lua (from the DCS install, e.g.
 --   <DCS>\Mods\terrains\<Map>\beacons.lua) to
@@ -161,60 +160,24 @@ local function beaconsForTheatre(theatre, cfg)
 end
 
 ------------------------------------------------------------------------------
--- State (on/off), persisted in state.lua
-------------------------------------------------------------------------------
-local STATE_PATH = ROOT .. "state.lua"
-local enabledNow = false          -- current on/off choice
-
-local function loadState(cfg)
-  local chunk = loadfile(STATE_PATH)
-  if chunk then
-    local ok, t = pcall(chunk)
-    if ok and type(t) == "table" and t.enabled ~= nil then return t.enabled and true or false end
-  end
-  return cfg.defaultEnabled == true      -- no state file yet: OFF unless config says otherwise
-end
-
-local function saveState(on)
-  local f = io.open(STATE_PATH, "w")
-  if not f then nclog("could not write " .. STATE_PATH); return end
-  f:write("-- Written by NavCopilot-hook.lua when you toggle it in game.\nreturn { enabled = " .. tostring(on) .. " }\n")
-  f:close()
-end
-
-local function inMission()
-  local ok, m = pcall(DCS.getCurrentMission)
-  return ok and m ~= nil
-end
-
--- Only the machine that runs the mission can inject (single player, host, server).
-local function canInject()
-  return not (DCS.isMultiplayer() and not DCS.isServer())
-end
-
-local function say(text)
-  if inMission() and canInject() then
-    inject(string.format("trigger.action.outText(%q, 8)", "NavCopilot: " .. text))
-  end
-end
-
-------------------------------------------------------------------------------
 -- Injection
 ------------------------------------------------------------------------------
--- force = true (user pressed the toggle) ignores skipMissionNames.
-local function injectAll(force)
+local function injectAll()
+  -- Only the machine that runs the mission can inject (single player, host, server).
+  if DCS.isMultiplayer() and not DCS.isServer() then return end
+
   local cfg, cfgText = loadConfig()
-  if cfg.enabled == false then nclog("disabled in config.lua"); return false, "disabled in config.lua" end
+  if cfg.enabled ~= true then nclog("disabled (enabled is not true in config.lua)"); return end
 
   local okn, mname = pcall(DCS.getMissionName)
-  if not force and okn and mname and cfg.skipMissionNames then
+  if okn and mname and cfg.skipMissionNames then
     for _, pat in ipairs(cfg.skipMissionNames) do
-      if mname:find(pat) then nclog("skipping mission '" .. mname .. "' (matched " .. pat .. ")"); return false, "skipped" end
+      if mname:find(pat) then nclog("skipping mission '" .. mname .. "' (matched " .. pat .. ")"); return end
     end
   end
 
   local core = readFile(ROOT .. "copilot.lua")
-  if not core then nclog("copilot.lua not found in " .. ROOT); return false, "copilot.lua not found" end
+  if not core then nclog("copilot.lua not found in " .. ROOT); return end
 
   -- 1) config
   if cfgText then
@@ -251,152 +214,11 @@ local function injectAll(force)
   inject(core)
   nclog(string.format("injected (theatre=%s, beacon file=%s, %d usable beacons)",
     tostring(theatre), tostring(used), count))
-  return true
-end
-
-local function stopInMission()
-  inject("if NavCopilot and NavCopilot.stop then NavCopilot.stop() end")
-  nclog("stop requested")
-end
-
-------------------------------------------------------------------------------
--- Popup window + hotkey
-------------------------------------------------------------------------------
-local ui = { window = nil, failed = false, hotkey = nil, mode = "window" }
-
-local function refreshUI()
-  local w = ui.window
-  if not w then return end
-  local ok, err = pcall(function()
-    w.txtStatus:setText(enabledNow and "Status: ENABLED" or "Status: DISABLED")
-    w.btnToggle:setText(enabledNow and "Disable NavCopilot" or "Enable NavCopilot")
-  end)
-  if not ok then nclog("refreshUI failed: " .. tostring(err)) end
-end
-
-local function setEnabled(on)
-  enabledNow = on and true or false
-  saveState(enabledNow)
-  nclog("toggled: " .. (enabledNow and "ON" or "OFF"))
-  if inMission() and canInject() then
-    if enabledNow then
-      local ok, why = injectAll(true)
-      if ok then say("enabled") else say("could not enable (" .. tostring(why) .. ")") end
-    else
-      stopInMission()
-      say("disabled")
-    end
-  end
-  refreshUI()
-end
-
--- DCS only delivers a window's hotkeys while the window is *visible* (confirmed by
--- testing), so "hidden" really means parked out of sight but still visible to DCS.
--- hideMethod (config.lua): "offscreen" (default), "tiny" (1x1 px) or "hide" (setVisible(false);
--- the hotkey then only works while the popup is open).
-local function setShown(on)
-  local w = ui.window
-  if not w then return end
-  ui.shown = on and true or false
-  if ui.hideMethod == "hide" then w:setVisible(ui.shown); return end
-  w:setVisible(true)
-  local b = ui.bounds
-  if ui.shown then
-    w:setBounds(b.x, b.y, b.w, b.h)
-  elseif ui.hideMethod == "tiny" then
-    w:setBounds(0, 0, 1, 1)
-  else
-    w:setBounds(-10000, -10000, b.w, b.h)
-  end
-end
-
-local function onHotkey()
-  nclog("hotkey fired (mode=" .. tostring(ui.mode) .. ")")
-  if ui.mode == "toggle" or not ui.window then
-    setEnabled(not enabledNow)
-    return
-  end
-  local ok, err = pcall(function() setShown(not ui.shown) end)
-  nclog("popup shown: " .. tostring(ui.shown) .. (ok and "" or (" (error: " .. tostring(err) .. ")")))
-  refreshUI()
-end
-
-local function buildUI(cfg)
-  if cfg.enabled == false then return end
-
-  if not ui.window and not ui.failed then
-    local ok, res = pcall(function()
-      local DialogLoader = require("DialogLoader")
-      return DialogLoader.spawnDialogFromFile(ROOT .. "ui\\NavCopilot.dlg", {})
-    end)
-    if ok and res then
-      ui.window = res
-      local ok2, err2 = pcall(function()
-        ui.window.btnToggle:addMouseUpCallback(function() nclog("button: toggle"); setEnabled(not enabledNow) end)
-        ui.window.btnClose:addMouseUpCallback(function() nclog("button: close"); setShown(false) end)
-        ui.hideMethod = cfg.hideMethod or "offscreen"
-        local okb, bx, by, bw, bh = pcall(function() return ui.window:getBounds() end)
-        if okb and bw and bh then ui.bounds = { x = bx, y = by, w = bw, h = bh }
-        else ui.bounds = { x = 80, y = 80, w = 320, h = 150 } end
-        setShown(cfg.windowStartsVisible == true)
-        nclog("popup created, hideMethod=" .. ui.hideMethod .. ", shown=" .. tostring(ui.shown))
-      end)
-      if not ok2 then nclog("popup widgets could not be wired: " .. tostring(err2)) end
-      nclog("popup window created")
-    else
-      ui.failed = true
-      nclog("popup window could not be created: " .. tostring(res) ..
-            " (no hotkey available; set hotkey in config.lua only works with the window)")
-    end
-  end
-
-  if ui.window then
-    -- hotkey may be one string or a list. Spelling/case doesn't matter to DCS.
-    local want = cfg.hotkey or "Ctrl+Shift+N"
-    local keys = {}
-    if type(want) == "table" then
-      for _, k in ipairs(want) do keys[#keys + 1] = k end
-    else
-      keys[1] = want
-    end
-    ui.mode = (cfg.hotkeyMode == "toggle") and "toggle" or "window"
-    for _, old in ipairs(ui.keys or {}) do
-      pcall(function() ui.window:removeHotKeyCallback(old) end)
-    end
-    ui.keys = {}
-    for _, k in ipairs(keys) do
-      local ok, err = pcall(function()
-        ui.window:addHotKeyCallback(k, function() nclog("hotkey pressed: " .. k); onHotkey() end)
-      end)
-      if ok then
-        ui.keys[#ui.keys + 1] = k
-        nclog("hotkey bound: " .. k .. " (mode=" .. ui.mode .. ")")
-      else
-        nclog("could not bind hotkey '" .. k .. "': " .. tostring(err))
-      end
-    end
-    refreshUI()
-  end
-end
-
-------------------------------------------------------------------------------
--- DCS callbacks
-------------------------------------------------------------------------------
-local function onLoadEnd()
-  local cfg = loadConfig()
-  enabledNow = loadState(cfg)
-
-  local okui, errui = pcall(buildUI, cfg)
-  if not okui then nclog("buildUI failed: " .. tostring(errui)) end
-
-  if not canInject() then return end
-  if not enabledNow then nclog("NavCopilot is OFF (toggle with the hotkey)"); return end
-  injectAll(false)
 end
 
 local callbacks = {}
 function callbacks.onMissionLoadEnd()
-  local ok, err = pcall(onLoadEnd)
+  local ok, err = pcall(injectAll)
   if not ok then nclog("load failed: " .. tostring(err)) end
 end
 DCS.setUserCallbacks(callbacks)

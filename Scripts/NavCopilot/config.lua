@@ -1,17 +1,10 @@
 -- NavCopilot configuration. Everything here is optional; delete a line to get the default.
 -- Edit, then restart the mission (no need to restart DCS).
 return {
-  enabled = true,                 -- false = hook does nothing at all (no hotkey, no window)
+  enabled = true,                -- MASTER SWITCH: set to true to load NavCopilot in every mission
 
-  -- ON/OFF switch you control in game. The choice is remembered in state.lua.
-  defaultEnabled = false,         -- used only until you toggle it for the first time
-  hotkey = "Ctrl+Shift+N",        -- opens the popup (or toggles directly, see below)
-  windowStartsVisible = false,    -- show the popup from mission start?
-  hideMethod = "offscreen",       -- how the popup is hidden while keeping the hotkey alive: "offscreen", "tiny" or "hide"
-  hotkeyMode = "window",          -- "window" = hotkey shows/hides the popup; "toggle" = hotkey flips ON/OFF directly
-
-  -- Lua patterns; if the mission file name matches one, NavCopilot is not loaded at mission start.
-  -- (Toggling it on by hand still works.)
+  -- Lua patterns; if the mission file name matches one, NavCopilot is not loaded
+  -- even when enabled = true (e.g. name a mission "[NoNav] My mission.miz").
   skipMissionNames = { "%[NoNav%]" },
 
   -- Theatre name -> beacons\<name>.lua, if it isn't found automatically.
