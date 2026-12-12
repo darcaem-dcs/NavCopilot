@@ -200,10 +200,10 @@ local function initWorld()
   local n = 0
   for _, rec in ipairs(NC.beaconsRaw) do
     local kinds = kindsFor(rec)
-    if kinds and rec.lat and rec.lon then
-      local okc, v = pcall(coord.LLtoLO, rec.lat, rec.lon, 0)
-      if okc and v then
-        local okh, h = pcall(land.getHeight, { x = v.x, y = v.z })
+    if kinds and rec.x and rec.z then
+      local v = { x = rec.x, z = rec.z }
+      do
+        local okh, h = true, rec.h
         local b = {
           ident = tostring(rec.callsign or "?"), type = rec.type, kinds = kinds,
           freq = rec.frequency_mhz, chan = rec.channel,
@@ -769,6 +769,7 @@ local function updateState(st, u)
 end
 
 local function tick()
+  if NC.stopped then return nil end
   local ok, err = pcall(function()
     if not NC.inited then initWorld() end
     scanPlayers()
@@ -786,7 +787,15 @@ local function tick()
   return timer.getTime() + CFG.tickSeconds
 end
 
-timer.scheduleFunction(tick, nil, timer.getTime() + 3)
+NC.timerId = timer.scheduleFunction(tick, nil, timer.getTime() + 3)
+
+function NC.stop()
+  NC.stopped = true
+  if NC.timerId then pcall(timer.removeFunction, NC.timerId) end
+  for gid, m in pairs(NC.menus) do pcall(missionCommands.removeItemForGroup, gid, m.path) end
+  log("stopped")
+  NavCopilot = nil      -- a later enable reinjects a clean copy
+end
 log("v" .. NC.version .. " loaded")
 
 -- exposed for testing / future integration

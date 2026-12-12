@@ -1,0 +1,53 @@
+-- NavCopilot popup window (DCS dxgui dialog). Loaded by the hook with
+-- DialogLoader.spawnDialogFromFile. Child names (txtStatus, btnToggle,
+-- btnClose) are looked up by the hook, so keep them.
+dialog = {
+	["type"] = "Window",
+	["params"] = {
+		["bounds"] = { ["x"] = 80, ["y"] = 80, ["w"] = 320, ["h"] = 150 },
+		["draggable"] = true,
+		["enabled"] = true,
+		["hasCursor"] = true,
+		["lockFlow"] = false,
+		["modal"] = false,
+		["offscreen"] = false,
+		["resizable"] = false,
+		["text"] = "NavCopilot",
+		["visible"] = true,
+		["zOrder"] = 100,
+	},
+	["skin"] = { ["params"] = { ["name"] = "windowSkin" } },
+	["children"] = {
+		["txtStatus"] = {
+			["type"] = "Static",
+			["params"] = {
+				["bounds"] = { ["x"] = 15, ["y"] = 15, ["w"] = 290, ["h"] = 24 },
+				["enabled"] = true,
+				["text"] = "Status: ?",
+				["visible"] = true,
+			},
+			["skin"] = { ["params"] = { ["name"] = "staticSkin" } },
+		},
+		["btnToggle"] = {
+			["type"] = "Button",
+			["params"] = {
+				["bounds"] = { ["x"] = 15, ["y"] = 50, ["w"] = 290, ["h"] = 30 },
+				["enabled"] = true,
+				["text"] = "Enable NavCopilot",
+				["visible"] = true,
+			},
+			["skin"] = { ["params"] = { ["name"] = "buttonSkin" } },
+		},
+		["btnClose"] = {
+			["type"] = "Button",
+			["params"] = {
+				["bounds"] = { ["x"] = 15, ["y"] = 90, ["w"] = 290, ["h"] = 30 },
+				["enabled"] = true,
+				["text"] = "Close",
+				["visible"] = true,
+			},
+			["skin"] = { ["params"] = { ["name"] = "buttonSkin" } },
+		},
+	},
+}
+return dialog
