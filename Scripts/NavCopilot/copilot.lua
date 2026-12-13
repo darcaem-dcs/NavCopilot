@@ -64,6 +64,8 @@ local CFG = deepMerge({
   directAboveMeters  = 9260,    -- further off than this (5 nm): recommend direct
   maxIntercept       = 40,      -- max intercept angle, degrees
   reachRadiusMeters  = 800,     -- waypoint "reached" radius (grows with speed)
+  radioUsefulMeters  = 30000,   -- a station this close to the remaining track or the waypoint is "useful"
+  radioHomeMeters    = 5500,    -- station this close to the waypoint: just home on it
   waypointNumberOffset = 1,     -- spoken number = route index - offset (editor WP0 = start)
   units              = nil,     -- force "imperial" or "metric" for every aircraft
   magVarOverride     = nil,     -- degrees, east positive; overrides the table below
@@ -430,21 +432,20 @@ local function visible(f, b)
   return true
 end
 
-local function stationsFor(f, kind, maxCount)
+local function stationsFor(f, kind, maxCount, scoreFn)
   local cand = {}
   for _, b in ipairs(NC.beacons) do
     if b.kinds[kind] then
       local d = dist(f, b)
       local maxd = RANGE_M[b.type] or RANGE_M[kind] or 60000
       if kind ~= "ADF" then
-        -- line of sight limit: 4/3 earth radio horizon, height above ground
         local h1 = math.max(f.agl, 1)
         maxd = math.min(maxd, 4120 * (math.sqrt(h1) + math.sqrt(10)))
       end
-      if d <= maxd then cand[#cand + 1] = { b = b, d = d } end
+      if d <= maxd then cand[#cand + 1] = { b = b, d = d, s = scoreFn and scoreFn(b, d) or d } end
     end
   end
-  table.sort(cand, function(a, c) return a.d < c.d end)
+  table.sort(cand, function(a, c) return a.s < c.s end)
   local out, checked = {}, 0
   for _, e in ipairs(cand) do
     checked = checked + 1
@@ -487,22 +488,155 @@ end
 
 local ORDER = { "VOR", "ADF", "TACAN", "RSBN" }
 
-local function radioAdvice(st, f)
+-- distance from point p to the segment a-c
+local function segDist(p, a, c)
+  local dx, dz = c.x - a.x, c.z - a.z
+  local l2 = dx * dx + dz * dz
+  local t = 0
+  if l2 > 0 then t = clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / l2, 0, 1) end
+  return dist(p, { x = a.x + t * dx, z = a.z + t * dz })
+end
+
+local function ucfirst(s) return (s:gsub("^%l", string.upper)) end
+
+local function relFull(rel)
+  if math.abs(rel) > 175 then return "dead astern" end
+  return relPhrase(rel)
+end
+
+-- Old behaviour: nearest stations, no waypoint context.
+local function nearbyLines(st, f)
   local lines = {}
-  local any = false
   for _, kind in ipairs(ORDER) do
     if st.instruments[kind] then
-      any = true
       for _, e in ipairs(stationsFor(f, kind, 2)) do lines[#lines + 1] = stationLine(st, f, kind, e) end
     end
   end
+  return lines
+end
+
+-- Closest station of this kind to the waypoint, ignoring reception from here.
+local function stationNearWp(kind, wp)
+  local best, bd
+  for _, b in ipairs(NC.beacons) do
+    if b.kinds[kind] then
+      local d = dist(b, wp)
+      if d <= CFG.radioUsefulMeters and (not bd or d < bd) then best, bd = b, d end
+    end
+  end
+  return best
+end
+
+-- How to use one station to get to the active waypoint.
+local function wpStationLine(st, f, g, kind, e)
+  local b, sys = e.b, st.units
+  local wp = g.wp
+  local label = ucfirst(wpLabel(st, st.nextIdx))
+  local course = g.course or g.brgTrue
+  local toSta, staToWp, wpToSta = brg(f, b), brg(b, wp), brg(wp, b)
+  local dWp = dist(b, wp)
+
+  local head
+  if kind == "ADF" then
+    head = string.format("ADF: tune %d kHz, %s.", math.floor(b.freq * 1000 + 0.5), stationLabel(b))
+  elseif kind == "VOR" then
+    head = string.format("VOR: tune %.2f, %s.", b.freq, stationLabel(b))
+  else
+    head = string.format("%s: channel %d, %s.", kind, b.chan, stationLabel(b))
+  end
+
+  -- Station is at (or next to) the waypoint: just fly to it.
+  if dWp <= CFG.radioHomeMeters then
+    local hdg = steerHeading(toSta, f)
+    local where = dWp < 1000 and (label .. " is at the station.")
+      or string.format("%s is %s %s of the station.", label, fmtDist(dWp, sys), cardinal(staToWp))
+    local how
+    if kind == "ADF" then
+      how = string.format("Home on the needle: %s. Station is %s, %s away.", turnPhrase(f, hdg),
+        relPhrase(angDiff(toMag(f.hdg), toMag(toSta))), fmtDist(e.d, sys))
+    elseif kind == "VOR" then
+      how = string.format("Set the OBS to %s (TO) and center the needle: %s, %s away.",
+        fmtMag(toSta), turnPhrase(f, hdg), fmtDist(e.d, sys))
+    else
+      how = string.format("Station bearing %s, %s away: %s.", fmtMag(toSta), fmtDist(e.d, sys), turnPhrase(f, hdg))
+    end
+    return head .. " " .. where .. " " .. how
+  end
+
+  -- Otherwise: what the instrument will show at the waypoint, and what it shows now.
+  local fix, now
+  if kind == "ADF" then
+    local relWp = angDiff(toMag(course), toMag(wpToSta))
+    local relNow = angDiff(toMag(f.hdg), toMag(toSta))
+    fix = string.format("At %s the station bears %s; on course the needle will read %s.",
+      label, fmtMag(wpToSta), relFull(relWp))
+    now = string.format("Needle reads %s now, station %s away.", relFull(relNow), fmtDist(e.d, sys))
+  elseif kind == "VOR" then
+    local lineAng = math.abs(angDiff(course, staToWp))
+    lineAng = math.min(lineAng, 180 - lineAng)
+    if lineAng < 25 then
+      -- radial is nearly parallel to our track: crossing it is a poor fix, so track it instead
+      local cr = math.rad(course)
+      local ahead = ((b.x - f.x) * math.cos(cr) + (b.z - f.z) * math.sin(cr)) > 0
+      fix = string.format("The station lines up with our track. Set the OBS to %s (%s) and keep the needle centered; %s is %s from the station.",
+        fmtMag(course), ahead and "TO" or "FROM", label, fmtDist(dWp, sys))
+    else
+      fix = string.format("%s is on the %s radial, %s from the station. Set the OBS to %s (FROM); the needle centers when we cross that radial at the waypoint.",
+        label, fmtMag(staToWp), fmtDist(dWp, sys), fmtMag(staToWp))
+    end
+    now = string.format("We're on the %s radial now, %s out.", fmtMag(brg(b, f)), fmtDist(e.d, sys))
+  else
+    fix = string.format("At %s the station will bear %s, %s away.", label, fmtMag(wpToSta), fmtDist(dWp, sys))
+    now = string.format("Now bearing %s, %s away.", fmtMag(toSta), fmtDist(e.d, sys))
+  end
+  return head .. " " .. fix .. " " .. now
+end
+
+local function radioAdvice(st, f)
+  local any = false
+  for _, kind in ipairs(ORDER) do if st.instruments[kind] then any = true end end
   if not any then
     return "We have no radio navigation equipment I can use in this aircraft. We'll navigate by map and clock."
   end
-  if #lines == 0 then
-    return "Nothing usable in range at this altitude. We'll stick to map and clock."
+
+  -- No active waypoint: fall back to the plain "what's around us" list.
+  if not (st.route and #st.route >= 2 and not st.finished and st.route[st.nextIdx]) then
+    local lines = nearbyLines(st, f)
+    if #lines == 0 then return "Nothing usable in range at this altitude. We'll stick to map and clock." end
+    return "No active waypoint, so here's what's around us.\n" .. table.concat(lines, "\n")
   end
-  return table.concat(lines, "\n")
+
+  local g = legGeometry(st, f)
+  local label = wpLabel(st, st.nextIdx)
+  local function score(b) return segDist(b, f, g.wp) + 0.5 * dist(b, g.wp) end
+
+  local lines = {}
+  for _, kind in ipairs(ORDER) do
+    if st.instruments[kind] then
+      local picked
+      for _, e in ipairs(stationsFor(f, kind, 4, score)) do
+        if segDist(e.b, f, g.wp) <= CFG.radioUsefulMeters or dist(e.b, g.wp) <= CFG.radioUsefulMeters then
+          picked = e
+          break
+        end
+      end
+      if picked then
+        lines[#lines + 1] = wpStationLine(st, f, g, kind, picked)
+      else
+        local b = stationNearWp(kind, g.wp)
+        if b then
+          lines[#lines + 1] = string.format("%s: %s is near %s but we can't receive it from here yet. Ask again when closer.",
+            kind, stationLabel(b), label)
+        end
+      end
+    end
+  end
+
+  if #lines > 0 then return table.concat(lines, "\n") end
+
+  local near = nearbyLines(st, f)
+  if #near == 0 then return "Nothing usable in range at this altitude. We'll stick to map and clock." end
+  return string.format("No station close to our route to %s. Nearest ones:\n", label) .. table.concat(near, "\n")
 end
 
 local function positionAdvice(st, f)

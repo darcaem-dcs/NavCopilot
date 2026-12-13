@@ -12,7 +12,8 @@ return {
 
   helicoptersOnly = true,         -- F10 menu only for helicopters...
   includeTypes = {                -- ...plus these fixed-wing types
-    -- ["A-10C_2"] = true,
+     ["C-101EB"] = true,
+	 ["C-101CC"] = true
   },
   excludeTypes = {
     -- ["Ka-50"] = true,
