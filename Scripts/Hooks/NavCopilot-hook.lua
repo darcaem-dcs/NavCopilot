@@ -162,6 +162,27 @@ end
 ------------------------------------------------------------------------------
 -- Injection
 ------------------------------------------------------------------------------
+local EXPORT_CODE = [[
+function NavCopilotTune(payload)
+  local d = GetDevice(0)
+  local args = {38,39,40,41,42,43,44,51,52,53,54,155,164}
+  local out = {}
+  for _, a in ipairs(args) do out[#out+1] = a .. "=" .. string.format("%.4f", d:get_argument_value(a)) end
+  log.write("NavCopilot", log.INFO, "TUNE REQUEST " .. payload .. " | " .. table.concat(out, " "))
+end
+]]
+function inject_export() net.dostring_in("export", EXPORT_CODE) end
+
+local lastPoll = 0
+function callbacks.onSimulationFrame()
+  if not NC_ACTIVE then return end
+  local t = DCS.getRealTime()
+  if t - lastPoll < 1 then return end
+  lastPoll = t
+  local r = net.dostring_in("mission", "return NavCopilot and NavCopilot.takeTune and NavCopilot.takeTune() or ''")
+  if r and r ~= "" then net.dostring_in("export", string.format("NavCopilotTune(%q)", r)) end
+end
+
 local function injectAll()
   -- Only the machine that runs the mission can inject (single player, host, server).
   if DCS.isMultiplayer() and not DCS.isServer() then return end
@@ -214,10 +235,15 @@ local function injectAll()
   inject(core)
   nclog(string.format("injected (theatre=%s, beacon file=%s, %d usable beacons)",
     tostring(theatre), tostring(used), count))
+
+  NC_ACTIVE = true
+  inject_export()
+
 end
 
 local callbacks = {}
 function callbacks.onMissionLoadEnd()
+  NC_ACTIVE = false
   local ok, err = pcall(injectAll)
   if not ok then nclog("load failed: " .. tostring(err)) end
 end

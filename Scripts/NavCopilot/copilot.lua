@@ -32,6 +32,12 @@ NC.beacons        = {}
 NC.airbases       = {}
 NC.beaconsRaw     = NC.beaconsRaw or {}   -- filled by the hook before this file runs
 
+function NC.takeTune()
+  local t = NC.pendingTune
+  NC.pendingTune = nil
+  return t or ""
+end
+
 local DEG = 180 / math.pi
 
 local function log(msg) env.info("NavCopilot: " .. tostring(msg)) end
@@ -622,6 +628,8 @@ local function radioAdvice(st, f)
       end
       if picked then
         lines[#lines + 1] = wpStationLine(st, f, g, kind, picked)
+        NC.tuneWanted = NC.tuneWanted or {}
+        NC.tuneWanted[kind] = (kind == "ADF") and math.floor(picked.b.freq * 1000 + 0.5) or picked.b.freq
       else
         local b = stationNearWp(kind, g.wp)
         if b then
@@ -763,7 +771,12 @@ local function cmdPos(gid)
   withState(gid, false, function(st, u, f) sayTo(st, positionAdvice(st, f)) end)
 end
 local function cmdRadio(gid)
-  withState(gid, false, function(st, u, f) sayTo(st, radioAdvice(st, f)) end)
+  withState(gid, false, function(st, u, f) 
+    sayTo(st, radioAdvice(st, f))
+    local w = NC.tuneWanted or {}
+    NC.pendingTune = string.format("%s|ADF=%s|VOR=%s", st.typeName, tostring(w.ADF), tostring(w.VOR))
+    NC.tuneWanted = nil
+  end)
 end
 local function cmdAuto(gid)
   withState(gid, false, function(st, u, f)
