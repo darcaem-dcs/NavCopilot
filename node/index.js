@@ -21,7 +21,8 @@ module.exports = ctx => {
                 `local files = {}\n${beacons()}\n` + fs.readFileSync(path.join(__dirname, 'beacons-loader.lua'), 'utf8');
             return { values, luaFiles: [
                 { name: 'aem-mod-navcopilot-setup.lua', content: setup },
-                { name: 'aem-mod-navcopilot.lua', content: read('copilot.lua') }
+                { name: 'aem-mod-navcopilot.lua', content: read('copilot.lua') },
+                { name: 'aem-mod-navcopilot-routes.lua', content: fs.readFileSync(path.join(__dirname, 'aem-routes.lua'), 'utf8') }
             ] };
         },
         readSettings(lua) {

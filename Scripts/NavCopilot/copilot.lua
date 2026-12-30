@@ -290,10 +290,24 @@ function NC.setRoute(groupName, points)
     local st = NC.statesByGroup[g:getID()]
     if st then
       st.route, st.nextIdx, st.direct, st.finished = points, 2, nil, false
+      if NC.menus[st.groupId] then NC.menus[st.groupId].size = -1 end
       NC.rebuildMenu(st)
     end
   end
 end
+
+-- Back to the route authored in the mission editor. loadFn is set below.
+function NC.clearRoute(groupName)
+  NC.routeOverrides[groupName] = nil
+  local g = Group.getByName(groupName)
+  local st = g and NC.statesByGroup[g:getID()]
+  if st then
+    st.route, st.nextIdx, st.direct, st.finished = NC.loadRoute(g:getID()), 2, nil, false
+    if NC.menus[st.groupId] then NC.menus[st.groupId].size = -1 end
+    NC.rebuildMenu(st)
+  end
+end
+NC.loadRoute = loadRouteFromMission
 
 local function wpLabel(st, idx)
   local wp = st.route[idx]
