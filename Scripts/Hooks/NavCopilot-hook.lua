@@ -173,6 +173,7 @@ end
 ]]
 function inject_export() net.dostring_in("export", EXPORT_CODE) end
 
+local callbacks = {}
 local lastPoll = 0
 function callbacks.onSimulationFrame()
   if not NC_ACTIVE then return end
@@ -241,7 +242,6 @@ local function injectAll()
 
 end
 
-local callbacks = {}
 function callbacks.onMissionLoadEnd()
   NC_ACTIVE = false
   local ok, err = pcall(injectAll)

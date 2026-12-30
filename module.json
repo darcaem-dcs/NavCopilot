@@ -1,0 +1,8 @@
+{
+  "id": "navcopilot",
+  "name": "NavCopilot",
+  "version": "0.2.0",
+  "coreApi": "1",
+  "main": "node/index.js",
+  "ui": { "nav": "ui/nav.html", "html": "ui/pane.html", "script": "ui/panel.js", "before": "paneQra" }
+}
